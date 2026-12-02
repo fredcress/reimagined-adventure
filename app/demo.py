@@ -192,6 +192,9 @@ def runs(tz: ZoneInfo) -> dict:
     }
 
 
+BOND_HOLDING = 25000.0
+
+
 def premium_bonds(tz: ZoneInfo) -> dict:
     from .sources.premium_bonds import summary
 

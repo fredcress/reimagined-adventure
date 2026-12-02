@@ -34,7 +34,7 @@ Tap a panel to drill in:
 | Weather (top bar) | Now, next rain, drying-day hint, next 12h, rain chance for 24h, 7 days |
 | NAS (top bar) | Pool health and usage, active TrueNAS alerts |
 | Run (top bar) | This week's km against last week, today's session, readiness, race countdown, last run, coach note |
-| Premium Bonds (top bar, first days of the month) | Latest draw's prizes and the last six months, per holder's number |
+| Premium Bonds (top bar, first days of the month) | Latest draw's prizes, rate of return on your holding, every prize since tracking began |
 | Timers (top bar) | Presets 1-45 min, custom length, optional label (Pasta, Rice…), +1/+5 min, cancel |
 
 **Kitchen timers** live on the server, so they survive a page reload and show
@@ -56,6 +56,10 @@ checks prizes: it can't open the account. NS&I doesn't publish this as an API, s
 if they change the checker the chip shows a warning instead of wrong figures.
 It checks every 3 hours during the first `PREMIUM_BONDS_DAYS` days of the month
 (the draw results come out in the first few working days) and not at all after that.
+NS&I only shows the last six draws, so every prize the monitor sees is saved to
+`DATA_DIR/premium_bonds.json` and the history grows from the first check. With
+`PREMIUM_BONDS_HOLDING` (pounds, e.g. `50000`) the page also shows the yearly
+rate of return over 6 months, 12 months and since tracking began.
 
 **Push notifications (ntfy)** go to your phone:
 - tomorrow's prices when they land (~4pm): range, cheapest 3h, any plunge slots, and when to start each appliance;

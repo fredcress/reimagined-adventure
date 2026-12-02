@@ -80,6 +80,18 @@ def _appliances(raw: str | None) -> tuple[Appliance, ...]:
     return tuple(out)
 
 
+def _money(name: str) -> float | None:
+    """'50000', '£50,000' or '50k' -> 50000.0."""
+    value = (_env(name) or "").lower().replace("£", "").replace(",", "").replace(" ", "")
+    if not value:
+        return None
+    try:
+        amount = float(value[:-1]) * 1000 if value.endswith("k") else float(value)
+    except ValueError:
+        raise ValueError(f"{name} must be an amount in pounds like 50000, not {_env(name)!r}") from None
+    return amount if amount > 0 else None
+
+
 def _bond_holders(raw: str | None) -> tuple[tuple[str, str], ...]:
     """'12345678' or 'Fred=12345678, Sam=87654321' -> ((label, holder's number), ...)."""
     out = []
@@ -120,6 +132,7 @@ class Settings:
 
     premium_bonds_holders: tuple[tuple[str, str], ...]  # (label, holder's number)
     premium_bonds_days: int  # the chip shows on days 1..N of the month
+    premium_bonds_holding: float | None  # £, notional, for the rate of return
 
     ntfy_url: str | None
     ntfy_topic: str | None
@@ -195,6 +208,7 @@ def load() -> Settings:
         runs_kiosk_token=_env("RUNS_KIOSK_TOKEN"),
         premium_bonds_holders=_bond_holders(_env("PREMIUM_BONDS_HOLDERS")),
         premium_bonds_days=max(1, min(31, int(_float("PREMIUM_BONDS_DAYS", 7)))),
+        premium_bonds_holding=_money("PREMIUM_BONDS_HOLDING"),
         ntfy_url=_url("NTFY_URL"),
         ntfy_topic=_env("NTFY_TOPIC"),
         ntfy_token=_env("NTFY_TOKEN"),

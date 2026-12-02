@@ -1054,9 +1054,24 @@ function renderBonds() {
     ? `<div class="bonds-win">£${b.total.toLocaleString('en-GB')}</div><div class="note">${b.prizes} prize${b.prizes === 1 ? '' : 's'} · ${draw}</div>`
     : `<div class="bonds-win none">No prize this time</div><div class="note">${draw}</div>`;
   body.innerHTML = `<div class="card"><h2>${draw}</h2>${head}${b.total ? `<div class="rows">${rows('latest', false)}</div>` : ''}</div>
-    <div class="card"><h2>Last six months${b.six_month_total ? ` · £${b.six_month_total.toLocaleString('en-GB')}` : ''}</h2>
-      <div class="rows">${rows('six_months', true) || '<div class="empty">No prizes in the last six months</div>'}</div></div>
+    ${bondReturns(b)}
+    <div class="card"><h2>All prizes${b.returns && b.returns.since ? ` since ${fmtMonth(`${b.returns.since}-01`)}` : ''}</h2>
+      <div class="rows">${(b.history || []).map((p) => `<div class="row">
+        <span class="t"><span class="title">£${p.amount.toLocaleString('en-GB')}</span><span class="meta">Bond ${esc(p.bond || '–')} · ${esc(p.month ? fmtMonth(`${p.month}-01`) : p.date_text || '')}</span></span>${many && p.holder ? `<span class="pill">${esc(p.holder)}</span>` : ''}</div>`).join('') || '<div class="empty">No prizes yet</div>'}</div></div>
     <div class="note">From NS&amp;I's prize checker.${b.error ? ` Last check failed (${esc(b.error)}).` : ''}</div>`;
+}
+
+// Prizes over 6 / 12 months / since tracking, and the yearly rate on the notional holding.
+function bondReturns(b) {
+  const r = b.returns;
+  if (!r || !r.windows.length) return '';
+  const gbp0 = (v) => `£${Math.round(v).toLocaleString('en-GB')}`;
+  const tiles = r.windows.map((w) => tile(w.label,
+    w.rate != null ? `${w.rate.toFixed(2)}<small>%</small>` : gbp0(w.total),
+    `${w.rate != null ? `${gbp0(w.total)} · ` : ''}${w.prizes} prize${w.prizes === 1 ? '' : 's'} · ${w.months} draw${w.months === 1 ? '' : 's'}`));
+  const note = b.holding ? `Yearly rate on ${gbp0(b.holding)} held, tax-free. Covers draws the monitor has seen; NS&amp;I only shows six months, so history builds up from here.`
+    : 'Set PREMIUM_BONDS_HOLDING in .env to see the rate of return.';
+  return `<div class="card"><h2>${b.holding ? 'Rate of return' : 'Winnings'}</h2><div class="tiles">${tiles.join('')}</div><div class="note">${note}</div></div>`;
 }
 
 // --- timers --------------------------------------------------------------------

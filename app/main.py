@@ -23,6 +23,7 @@ from pydantic import BaseModel, Field
 
 from . import agile, config, demo, wifi
 from .agile import SLOT
+from .bond_history import BondHistory
 from .history import RECENT_DAYS, HistoryCache
 from .notify import Ntfy
 from .todos import TodoStore
@@ -42,6 +43,7 @@ STATIC = Path(__file__).parent.parent / "static"
 HISTORY_DAYS = 31  # usage/rates history kept for the energy detail view
 LONG_HISTORY_DAYS = 5 * 365  # cap for the all-time average (bounds Octopus API calls)
 history = HistoryCache(None if S.demo else Path(S.data_dir) / "history.json")
+bond_history = BondHistory(None if S.demo else Path(S.data_dir) / "premium_bonds.json")
 # Demo mode keeps its to-do list in memory so it never touches real data.
 todos = TodoStore(None if S.demo else Path(S.data_dir) / "todos.json", TZ)
 if S.demo:
@@ -244,11 +246,25 @@ def bonds_window(now: datetime) -> bool:
 
 async def fetch_bonds() -> dict:
     if S.demo and not S.premium_bonds_enabled:
-        return demo.premium_bonds(TZ)
+        result = demo.premium_bonds(TZ)
+        bond_history.merge(result, datetime.now(TZ).date())
+        return result
     # Results change once a month: outside the window, keep what we have.
     if store["bonds"].data and not bonds_window(datetime.now(TZ)):
         return store["bonds"].data
-    return await bonds.check()
+    result = await bonds.check()
+    bond_history.merge(result, datetime.now(TZ).date())
+    return result
+
+
+def bonds_view(now: datetime) -> dict:
+    src = store["bonds"]
+    holding = S.premium_bonds_holding or (demo.BOND_HOLDING if S.demo and not S.premium_bonds_enabled else None)
+    out = {**src.meta(), **(src.data or {}), "show": bonds_window(now), "holding": holding}
+    if src.data:
+        out["returns"] = bond_history.returns(holding)
+        out["history"] = bond_history.prizes
+    return out
 
 
 async def watch_timers():
@@ -519,7 +535,7 @@ async def state():
         },
         "nas": {**store["nas"].meta(), **(store["nas"].data or {})},
         "runs": {**store["runs"].meta(), **(store["runs"].data or {})},
-        "bonds": {**store["bonds"].meta(), **(store["bonds"].data or {}), "show": bonds_window(now)},
+        "bonds": bonds_view(now),
         "features": {
             "seerr_requests": seerr_on and S.seerr_allow_requests,
             "ntfy": ntfy.enabled,

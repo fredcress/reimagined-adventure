@@ -159,3 +159,5 @@ def test_bonds_in_state(client):
     b = client.get("/api/state").json()["bonds"]
     assert b["enabled"] and b["error"] is None and isinstance(b["show"], bool)
     assert b["total"] == 75 and b["prizes"] == 2 and b["six_month_total"] == 200
+    assert b["holding"] == 25000 and len(b["history"]) == 4
+    assert b["returns"]["windows"][0]["label"] == "6 months" and b["returns"]["windows"][0]["rate"] > 0

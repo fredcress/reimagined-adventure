@@ -236,3 +236,54 @@ def test_premium_bonds_parse_and_client():
     assert [h["label"] for h in r["holders"]] == ["Fred", "Sam"]
     with pytest.raises(ValueError, match="web page"):
         asyncio.run(check((("", "html"),)))
+
+
+def test_bond_history_saves_and_rates(tmp_path, monkeypatch):
+    from datetime import date
+
+    import pytest
+
+    from app import config
+    from app.bond_history import BondHistory, latest_draw, months_back
+    from app.sources.premium_bonds import summary
+
+    assert months_back("2026-02", 3) == ["2025-12", "2026-01", "2026-02"]
+    for raw, want in (("50000", 50000), ("£50,000", 50000), ("50k", 50000), ("", None)):
+        monkeypatch.setenv("PREMIUM_BONDS_HOLDING", raw)
+        assert config.load().premium_bonds_holding == want
+    monkeypatch.setenv("PREMIUM_BONDS_HOLDING", "lots")
+    with pytest.raises(ValueError, match="PREMIUM_BONDS_HOLDING"):
+        config.load()
+
+    def prize(amount, bond, d):
+        return {"amount": amount, "bond": bond, "date": d, "date_text": None}
+
+    dec = summary([{"label": None, "latest": [prize(25, "B1", "2026-12-01")],
+                    "six_months": [prize(25, "B1", "2026-12-01"), prize(100, "B2", "2026-08-01")]}])
+    none = summary([{"label": None, "latest": [], "six_months": []}])
+    assert latest_draw(dec, date(2026, 12, 1)) == "2026-12"
+    assert latest_draw(none, date(2026, 12, 2)) == "2026-11"  # results not out yet
+    assert latest_draw(none, date(2026, 12, 5)) == "2026-12"
+
+    path = tmp_path / "premium_bonds.json"
+    h = BondHistory(path)
+    h.merge(dec, date(2026, 12, 2))
+    h.merge(dec, date(2026, 12, 3))  # same prizes again: no duplicates
+    assert [p["bond"] for p in h.prizes] == ["B1", "B2"]
+    r = h.returns(12000)
+    assert r["since"] == "2026-07" and [w["label"] for w in r["windows"]] == ["6 months"]  # 12 would say the same
+    assert r["windows"][0]["total"] == 125 and r["windows"][0]["rate"] == round(125 / 12000 * 2 * 100, 2)
+
+    # A year later, from a fresh process: the old prizes are still there and NS&I's six months are added.
+    later = summary([{"label": None, "latest": [], "six_months": [prize(50, "B3", "2027-10-01")]}])
+    h = BondHistory(path)
+    h.merge(later, date(2027, 12, 10))
+    assert [p["bond"] for p in h.prizes] == ["B3", "B1", "B2"]
+    windows = {w["label"]: w for w in h.returns(None)["windows"]}
+    assert "12 months" not in windows  # Jan-Jun 2027 never seen: same six draws as "6 months"
+    assert windows["6 months"]["total"] == 50
+    assert windows["Since tracking"]["total"] == 175 and windows["Since tracking"]["months"] == 12
+    assert windows["Since tracking"]["rate"] is None  # no holding set
+
+    path.write_text("{broken")
+    assert BondHistory(path).prizes == [] and path.with_suffix(".unreadable").exists()
