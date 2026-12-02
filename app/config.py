@@ -80,6 +80,17 @@ def _appliances(raw: str | None) -> tuple[Appliance, ...]:
     return tuple(out)
 
 
+def _bond_holders(raw: str | None) -> tuple[tuple[str, str], ...]:
+    """'12345678' or 'Fred=12345678, Sam=87654321' -> ((label, holder's number), ...)."""
+    out = []
+    for part in (raw or "").split(","):
+        label, sep, number = part.strip().rpartition("=")
+        number = "".join(number.split())
+        if number:
+            out.append((label.strip() if sep else "", number))
+    return tuple(out)
+
+
 @dataclass(frozen=True)
 class Settings:
     tz: str
@@ -106,6 +117,9 @@ class Settings:
 
     runs_url: str | None  # the runs app, for the running widget
     runs_kiosk_token: str | None
+
+    premium_bonds_holders: tuple[tuple[str, str], ...]  # (label, holder's number)
+    premium_bonds_days: int  # the chip shows on days 1..N of the month
 
     ntfy_url: str | None
     ntfy_topic: str | None
@@ -150,6 +164,10 @@ class Settings:
         return bool(self.runs_url and self.runs_kiosk_token)
 
     @property
+    def premium_bonds_enabled(self) -> bool:
+        return bool(self.premium_bonds_holders)
+
+    @property
     def seerr_enabled(self) -> bool:
         return bool(self.seerr_url and self.seerr_api_key)
 
@@ -175,6 +193,8 @@ def load() -> Settings:
         truenas_verify_ssl=_bool("TRUENAS_VERIFY_SSL", False),
         runs_url=_url("RUNS_URL"),
         runs_kiosk_token=_env("RUNS_KIOSK_TOKEN"),
+        premium_bonds_holders=_bond_holders(_env("PREMIUM_BONDS_HOLDERS")),
+        premium_bonds_days=max(1, min(31, int(_float("PREMIUM_BONDS_DAYS", 7)))),
         ntfy_url=_url("NTFY_URL"),
         ntfy_topic=_env("NTFY_TOPIC"),
         ntfy_token=_env("NTFY_TOKEN"),

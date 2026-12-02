@@ -299,7 +299,7 @@ function renderStatus() {
   if (state && state.demo) chips.push('<span class="chip">Demo</span>');
   if (offline) chips.push(`<span class="chip err">Server offline${lastOk ? ` · since ${fmtTime(lastOk)}` : ''}</span>`);
   if (state) {
-    const names = { energy: 'Octopus', seerr: 'Seerr', weather: 'Weather', runs: 'Runs' };
+    const names = { energy: 'Octopus', seerr: 'Seerr', weather: 'Weather', runs: 'Runs', bonds: 'Premium Bonds' };
     for (const [k, label] of Object.entries(names)) {
       if (state[k].error) chips.push(`<span class="chip warn" title="${esc(state[k].error)}">${label} ⚠</span>`);
     }
@@ -331,6 +331,12 @@ function renderTopChips() {
     const next = ts ? (ts.status === 'done' ? `${ts.title} ✓` : ts.title) : ru.plan ? 'rest day' : '';
     html += `<button class="tchip run" data-href="#/runs">${RUN_ICON}<b>${Math.round(ru.week.km)} km</b>${next ? `<span class="tlabel">${esc(next)}</span>` : ''}</button>`;
   }
+  const pb = state && state.bonds;
+  if (pb && pb.show && pb.holders) {
+    html += pb.total
+      ? `<button class="tchip bonds won" data-href="#/bonds">${BOND_ICON}<b>£${pb.total.toLocaleString('en-GB')}</b><span class="tlabel">Premium Bonds</span></button>`
+      : `<button class="tchip bonds" data-href="#/bonds">${BOND_ICON}<span class="tlabel">No bond win</span></button>`;
+  }
   const n = state && state.nas;
   if (n && (n.enabled || n.error)) {
     const st = n.error && !n.state ? 'err' : n.state || 'err';
@@ -342,6 +348,7 @@ function renderTopChips() {
 
 const WIFI_ICON = '<svg class="wxi" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M2 8.5a15 15 0 0 1 20 0M5 12a10 10 0 0 1 14 0M8.5 15.5a5 5 0 0 1 7 0"/><circle cx="12" cy="19" r="1.2" fill="currentColor" stroke="none"/></svg>';
 const RUN_ICON = '<svg class="wxi" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="15.5" cy="4.5" r="1.8" fill="currentColor" stroke="none"/><path d="M6 11l3.5-3 4 1 2 3.5 3.5 1M11.5 9l-1.5 5 3.5 2.5.5 5M10 14l-2 3.5-4 .5"/></svg>';
+const BOND_ICON = '<svg class="wxi" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9.5"/><path d="M14.5 8.2a2.6 2.6 0 0 0-4.6 1.7c0 1.6.6 2.4.4 4.1-.1.9-.6 1.6-1.3 2h6.5M8.6 12.5h4.6"/></svg>';
 const FILM_ICON = '<svg class="wxi" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M7 4v16M17 4v16M3 9h4M3 15h4M17 9h4M17 15h4"/></svg>';
 
 // Guest Wi-Fi: a QR code phones can scan to join, plus the details for typing them in.
@@ -381,6 +388,7 @@ const VIEWS = {
   weather: { title: 'Weather', tabs: [['forecast', 'Forecast']] },
   nas: { title: 'NAS', tabs: [['health', 'Health']] },
   runs: { title: 'Running', tabs: [['week', 'This week']] },
+  bonds: { title: 'Premium Bonds', tabs: [['prizes', 'Prizes']] },
   timers: { title: 'Timers', tabs: [['timers', 'Timers']] },
   wifi: { title: 'Guest Wi-Fi', tabs: [['qr', 'QR']] },
 };
@@ -436,6 +444,7 @@ function renderDetail(r = route(), quiet = false) {
   if (r.view === 'weather') return renderWeather();
   if (r.view === 'nas') return renderNas();
   if (r.view === 'runs') return renderRuns();
+  if (r.view === 'bonds') return renderBonds();
   if (r.view === 'wifi') return getJSON('/api/wifi').then(guard(renderWifi)).catch(fail);
   if (r.view === 'seerr' && r.tab === 'search') return renderSeerrSearch(seq);
   if (r.view === 'seerr' && r.tab === 'trending') return discoverGrid('/api/seerr/discover?kind=trending', seq);
@@ -1021,6 +1030,33 @@ function renderRuns() {
   body.innerHTML = `<div class="card run-today"><h2>Today</h2>${today}${ready}</div>
     <div class="card"><div class="tiles">${tiles.join('')}</div></div>${plan}${last}${fit}${note}${link}
     ${r.error ? `<div class="note">Last update failed (${esc(r.error)}); showing figures from ${fmtTime(r.updated)}.</div>` : ''}`;
+}
+
+// --- Premium Bonds (NS&I prize checker, by holder's number) ----------------------
+
+const fmtMonth = (iso) => dtf({ month: 'long', year: 'numeric' }).format(dayDate(iso));
+const prizeWhen = (p) => (p.date ? fmtMonth(p.date) : p.date_text || '');
+
+function renderBonds() {
+  const b = state.bonds;
+  const body = $('detail-body');
+  if (!b || !b.holders) {
+    body.innerHTML = `<div class="card"><div class="empty">${!b || !b.enabled ? "Set PREMIUM_BONDS_HOLDERS (your holder's number) in .env to check for prizes."
+      : b.error ? `Can't check with NS&I: ${esc(b.error)}` : 'Checking with NS&I…'}</div></div>`;
+    return;
+  }
+  const many = b.holders.length > 1;
+  const who = (h) => (many && h.label ? `<span class="pill">${esc(h.label)}</span>` : '');
+  const rows = (pick, when) => b.holders.flatMap((h) => h[pick].map((p) => `<div class="row">
+      <span class="t"><span class="title">£${p.amount.toLocaleString('en-GB')}</span><span class="meta">Bond ${esc(p.bond || '–')}${when ? ` · ${esc(prizeWhen(p))}` : ''}</span></span>${who(h)}</div>`)).join('');
+  const draw = b.draw ? `${fmtMonth(b.draw)} draw` : 'Latest draw';
+  const head = b.total
+    ? `<div class="bonds-win">£${b.total.toLocaleString('en-GB')}</div><div class="note">${b.prizes} prize${b.prizes === 1 ? '' : 's'} · ${draw}</div>`
+    : `<div class="bonds-win none">No prize this time</div><div class="note">${draw}</div>`;
+  body.innerHTML = `<div class="card"><h2>${draw}</h2>${head}${b.total ? `<div class="rows">${rows('latest', false)}</div>` : ''}</div>
+    <div class="card"><h2>Last six months${b.six_month_total ? ` · £${b.six_month_total.toLocaleString('en-GB')}` : ''}</h2>
+      <div class="rows">${rows('six_months', true) || '<div class="empty">No prizes in the last six months</div>'}</div></div>
+    <div class="note">From NS&amp;I's prize checker.${b.error ? ` Last check failed (${esc(b.error)}).` : ''}</div>`;
 }
 
 // --- timers --------------------------------------------------------------------

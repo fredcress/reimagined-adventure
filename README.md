@@ -22,7 +22,7 @@ one script.
 **appliance advice** ("Dishwasher eco in 6h": the delay to set for the
 cheapest run), a price chart to the end of published prices, yesterday's usage and cost,
 and the **shared to-do list** (tick items off with a tap; add from any phone or the screen; items can repeat daily, weekly on chosen days or monthly on a date, and come back unticked when due).
-The top bar has Timer, Weather, Run (this week's km and today's session), Requests (Seerr, with the pending count) and NAS chips.
+The top bar has Timer, Weather, Run (this week's km and today's session), Requests (Seerr, with the pending count) and NAS chips, plus a Premium Bonds chip for the first week of each month (last draw's winnings, or "No bond win").
 
 Tap a panel to drill in:
 
@@ -34,6 +34,7 @@ Tap a panel to drill in:
 | Weather (top bar) | Now, next rain, drying-day hint, next 12h, rain chance for 24h, 7 days |
 | NAS (top bar) | Pool health and usage, active TrueNAS alerts |
 | Run (top bar) | This week's km against last week, today's session, readiness, race countdown, last run, coach note |
+| Premium Bonds (top bar, first days of the month) | Latest draw's prizes and the last six months, per holder's number |
 | Timers (top bar) | Presets 1-45 min, custom length, optional label (Pasta, Rice…), +1/+5 min, cancel |
 
 **Kitchen timers** live on the server, so they survive a page reload and show
@@ -48,6 +49,13 @@ requests and normally auto-approves them. Set `SEERR_REQUEST_USER_ID` to request
 as a specific user instead (their request limits and approval rules then apply),
 or `SEERR_ALLOW_REQUESTS=0` to keep the screen browse-only. TV requests ask for
 all seasons.
+
+**Premium Bonds** are checked against NS&I's online prize checker using your
+holder's number (`PREMIUM_BONDS_HOLDERS`), which covers all your bonds and only
+checks prizes: it can't open the account. NS&I doesn't publish this as an API, so
+if they change the checker the chip shows a warning instead of wrong figures.
+It checks every 3 hours during the first `PREMIUM_BONDS_DAYS` days of the month
+(the draw results come out in the first few working days) and not at all after that.
 
 **Push notifications (ntfy)** go to your phone:
 - tomorrow's prices when they land (~4pm): range, cheapest 3h, any plunge slots, and when to start each appliance;

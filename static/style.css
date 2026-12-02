@@ -371,6 +371,10 @@ table.days tr.click:active td { background: var(--surface-2); }
 .tchip.nas.error, .tchip.nas.err { color: #ff8a8a; }
 .tchip.nas.warn { color: var(--normal); }
 .wxi { flex: none; }
+.tchip.bonds { color: var(--text-2); }
+.tchip.bonds.won { color: var(--cheap); }
+.bonds-win { font-size: 44px; font-weight: 700; color: var(--cheap); font-variant-numeric: tabular-nums; }
+.bonds-win.none { font-size: 26px; color: var(--text-2); }
 
 /* weather view */
 .wx-now { flex-direction: row !important; align-items: center; gap: 18px; }

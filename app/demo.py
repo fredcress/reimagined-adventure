@@ -192,6 +192,18 @@ def runs(tz: ZoneInfo) -> dict:
     }
 
 
+def premium_bonds(tz: ZoneInfo) -> dict:
+    from .sources.premium_bonds import summary
+
+    draw = datetime.now(tz).date().replace(day=1)
+    month = lambda n: (draw.replace(year=draw.year - (draw.month <= n), month=(draw.month - n - 1) % 12 + 1)).isoformat()  # noqa: E731
+    latest = [{"amount": 50, "bond": "123AB456789", "date": draw.isoformat(), "date_text": None},
+              {"amount": 25, "bond": "123AB456802", "date": draw.isoformat(), "date_text": None}]
+    older = [{"amount": 25, "bond": "123AB456911", "date": month(2), "date_text": None},
+             {"amount": 100, "bond": "098CD765432", "date": month(4), "date_text": None}]
+    return summary([{"label": "Demo", "latest": latest, "six_months": latest + older}])
+
+
 _requested: set[tuple[str, int]] = set()
 
 _DISCOVER = [

@@ -1,4 +1,4 @@
-"""Kitchen monitor: polls Octopus / Seerr / weather / TrueNAS / the runs app and serves the kiosk page.
+"""Kitchen monitor: polls Octopus / Seerr / weather / TrueNAS / the runs app / NS&I and serves the kiosk page.
 
 The Pi only renders what this serves. Overview data is polled in the
 background and cached; detail views (tapping a panel) fetch on demand.
@@ -28,6 +28,7 @@ from .notify import Ntfy
 from .todos import TodoStore
 from .sources import weather as wx
 from .sources.octopus import Octopus
+from .sources.premium_bonds import PremiumBonds
 from .sources.runs import Runs
 from .sources.seerr import FILTERS, Seerr
 from .sources.truenas import TrueNAS
@@ -74,6 +75,7 @@ seerr_on = S.demo or S.seerr_enabled
 weather_on = S.demo or S.weather_enabled
 nas_on = S.demo or S.truenas_enabled
 runs_on = S.demo or S.runs_enabled
+bonds_on = S.demo or S.premium_bonds_enabled
 
 store = {
     "rates": Source(octopus_on),
@@ -84,6 +86,7 @@ store = {
     "weather": Source(weather_on),
     "nas": Source(nas_on),
     "runs": Source(runs_on),
+    "bonds": Source(bonds_on),
 }
 
 client: httpx.AsyncClient
@@ -92,6 +95,7 @@ seerr: Seerr
 weather: wx.Weather | None = None
 truenas: TrueNAS | None = None
 runs: Runs | None = None
+bonds: PremiumBonds | None = None
 ntfy: Ntfy
 
 
@@ -233,6 +237,20 @@ async def fetch_runs() -> dict:
     return demo.runs(TZ) if S.demo and not S.runs_enabled else await runs.widget()
 
 
+def bonds_window(now: datetime) -> bool:
+    """The Premium Bonds chip shows for the first few days of the month, after the draw."""
+    return now.day <= S.premium_bonds_days
+
+
+async def fetch_bonds() -> dict:
+    if S.demo and not S.premium_bonds_enabled:
+        return demo.premium_bonds(TZ)
+    # Results change once a month: outside the window, keep what we have.
+    if store["bonds"].data and not bonds_window(datetime.now(TZ)):
+        return store["bonds"].data
+    return await bonds.check()
+
+
 async def watch_timers():
     """Push finished timers to phones (for when nobody's in the kitchen)."""
     pushed: set[str] = set()
@@ -257,7 +275,7 @@ async def poll(name: str, fetch: Callable[[], Awaitable[Any]], every: float):
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    global client, octopus, seerr, weather, truenas, runs, ntfy
+    global client, octopus, seerr, weather, truenas, runs, bonds, ntfy
     client = httpx.AsyncClient(timeout=15)
     octopus, seerr = Octopus(S, client), Seerr(S, client)
     ntfy = Ntfy(S.ntfy_url, S.ntfy_topic, S.ntfy_token, client)
@@ -265,6 +283,8 @@ async def lifespan(app: FastAPI):
         weather = wx.Weather(S.latitude, S.longitude, TZ, client)
     if S.runs_enabled:
         runs = Runs(S.runs_url, S.runs_kiosk_token, client)
+    if S.premium_bonds_enabled:
+        bonds = PremiumBonds(S.premium_bonds_holders, client)
     if S.truenas_enabled:
         try:
             truenas = TrueNAS(S.truenas_url, S.truenas_api_key, S.truenas_verify_ssl)
@@ -279,6 +299,7 @@ async def lifespan(app: FastAPI):
         ("weather", fetch_weather, 15 * 60),
         ("nas", fetch_nas, 5 * 60),
         ("runs", fetch_runs, 5 * 60),
+        ("bonds", fetch_bonds, 3 * 60 * 60),
     ]
     tasks = [asyncio.create_task(poll(n, f, t)) for n, f, t in jobs if store[n].enabled]
     if ntfy.enabled and S.ntfy_timers:
@@ -498,6 +519,7 @@ async def state():
         },
         "nas": {**store["nas"].meta(), **(store["nas"].data or {})},
         "runs": {**store["runs"].meta(), **(store["runs"].data or {})},
+        "bonds": {**store["bonds"].meta(), **(store["bonds"].data or {}), "show": bonds_window(now)},
         "features": {
             "seerr_requests": seerr_on and S.seerr_allow_requests,
             "ntfy": ntfy.enabled,

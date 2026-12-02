@@ -189,3 +189,50 @@ def test_runs_widget_client():
     assert w["today_session"] is None and "surprise" not in w  # wrong shapes and unknown keys are dropped
     with pytest.raises(RuntimeError, match="RUNS_KIOSK_TOKEN"):
         asyncio.run(get("wrong"))
+
+
+def test_premium_bonds_parse_and_client():
+    import asyncio
+
+    import httpx
+    import pytest
+
+    from app.config import _bond_holders
+    from app.sources.premium_bonds import PremiumBonds, parse
+
+    assert _bond_holders(" 1234 5678 ") == (("", "12345678"),)
+    assert _bond_holders("Fred=111, Sam = 222,") == (("Fred", "111"), ("Sam", "222"))
+
+    no_win = {"status": "no_win", "header": "Sorry", "history": [{"prize": "0", "bond_number": "0", "date": ""}]}
+    assert parse(no_win) == []
+    wins = parse({"status": "win", "header": "Congratulations", "history": [
+        {"prize": "25", "bond_number": "123AB456789", "date": "2026-11-01"},
+        {"prize": "£1,000", "bond_number": "123AB456790", "date": "01/12/2026"},
+        {"prize": "50", "bond_number": "123AB456791", "date": "October 2026"},
+        {"prize": "25", "bond_number": "x", "date": "who knows"},
+    ]})
+    assert [p["amount"] for p in wins] == [1000, 25, 50, 25]  # newest first, unknown dates last
+    assert wins[2]["date"] == "2026-10-01" and wins[3]["date"] is None and wins[3]["date_text"] == "who knows"
+    with pytest.raises(ValueError, match="invalid"):
+        parse({"status": "no_win", "header": "Invalid holder's number", "holder_number": "is invalid", "history": []})
+    with pytest.raises(ValueError, match="unexpected"):
+        parse(["nope"])
+
+    def handler(request: httpx.Request):
+        form = dict(httpx.QueryParams(request.content.decode()))
+        if form["field_premium_bond_number"] == "html":
+            return httpx.Response(200, text="<html>maintenance</html>")
+        history = [{"prize": "25", "bond_number": "B1", "date": "2026-12-01"}]
+        if form["field_premium_bond_period"] == "last_six_month":
+            history.append({"prize": "100", "bond_number": "B2", "date": "2026-09-01"})
+        return httpx.Response(200, json={"status": "win", "header": "Congratulations", "history": history})
+
+    async def check(holders):
+        async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as c:
+            return await PremiumBonds(holders, c).check()
+
+    r = asyncio.run(check((("Fred", "111"), ("Sam", "222"))))
+    assert r["total"] == 50 and r["prizes"] == 2 and r["draw"] == "2026-12-01" and r["six_month_total"] == 250
+    assert [h["label"] for h in r["holders"]] == ["Fred", "Sam"]
+    with pytest.raises(ValueError, match="web page"):
+        asyncio.run(check((("", "html"),)))

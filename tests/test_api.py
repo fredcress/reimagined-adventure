@@ -153,3 +153,9 @@ def test_runs_in_state(client):
     r = client.get("/api/state").json()["runs"]
     assert r["enabled"] and r["error"] is None
     assert r["week"]["km"] > 0 and r["today_session"]["title"] and r["plan"]["days_to_race"] > 0
+
+
+def test_bonds_in_state(client):
+    b = client.get("/api/state").json()["bonds"]
+    assert b["enabled"] and b["error"] is None and isinstance(b["show"], bool)
+    assert b["total"] == 75 and b["prizes"] == 2 and b["six_month_total"] == 200
